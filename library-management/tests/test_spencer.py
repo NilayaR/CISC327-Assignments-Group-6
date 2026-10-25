@@ -344,3 +344,126 @@ def test_filter_loans_for_member_with_no_loans_returns_empty_list(client):
     assert loans == []
 
 
+# ------------------------------------------------------------
+# Renew a book
+# ------------------------------------------------------------
+
+def test_renew_extends_due_date_by_14_days(client):
+    book = make_book(client)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+    old_due = date.fromisoformat(loan["due_date"])
+
+    response = client.put(f"/loans/{loan['id']}/renew")
+
+    assert response.status_code == 200
+    new_due = date.fromisoformat(response.get_json()["due_date"])
+    assert new_due == old_due + LOAN_PERIOD
+    stored = client.get("/loans").get_json()[0]
+    assert stored["due_date"] == new_due.isoformat()
+    assert stored["return_date"] is None
+
+
+def test_renew_returned_loan_is_rejected(client):
+    book = make_book(client)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+    client.put(f"/loans/{loan['id']}/return")
+
+    response = client.put(f"/loans/{loan['id']}/renew")
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Loan already returned"
+    assert client.get("/loans").get_json()[0]["due_date"] == loan["due_date"]
+
+
+def test_renew_nonexistent_loan_returns_404(client):
+    response = client.put("/loans/999/renew")
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Loan not found"
+
+
+def test_renew_rejected_when_another_member_has_reserved_the_book(client):
+    book = make_book(client)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    loan = make_loan(client, book["id"], alice["id"])
+    client.post("/reservations", json={"book_id": book["id"], "member_id": bob["id"]})
+
+    response = client.put(f"/loans/{loan['id']}/renew")
+
+    assert response.status_code == 400
+    assert client.get("/loans").get_json()[0]["due_date"] == loan["due_date"]
+
+
+# ------------------------------------------------------------
+# Calculate a fine
+# ------------------------------------------------------------
+
+def test_fine_is_zero_for_loan_not_yet_due(client):
+    book = make_book(client)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+
+    response = client.get(f"/loans/{loan['id']}/fine")
+
+    assert response.status_code == 200
+    assert response.get_json() == {"loan_id": loan["id"], "fine_amount": 0.0}
+
+
+def test_fine_is_zero_on_the_due_date(client):
+    book = make_book(client)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+    set_due_date(loan["id"], 0)
+
+    assert client.get(f"/loans/{loan['id']}/fine").get_json()["fine_amount"] == 0.0
+
+
+def test_fine_is_25_cents_per_day_overdue(client):
+    book = make_book(client)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+
+    set_due_date(loan["id"], -1)
+    assert client.get(f"/loans/{loan['id']}/fine").get_json()["fine_amount"] == 0.25
+
+    set_due_date(loan["id"], -10)
+    assert client.get(f"/loans/{loan['id']}/fine").get_json()["fine_amount"] == 2.5
+
+
+def test_fine_for_nonexistent_loan_returns_404(client):
+    response = client.get("/loans/999/fine")
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Loan not found"
+
+
+def test_fine_stops_growing_after_book_is_returned(client):
+    book = make_book(client)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+    client.put(f"/loans/{loan['id']}/return")
+    store.loans[loan["id"]].due_date = date.today() - timedelta(days=10)
+    store.loans[loan["id"]].return_date = date.today() - timedelta(days=5)
+
+    fine = client.get(f"/loans/{loan['id']}/fine").get_json()["fine_amount"]
+
+    assert fine == 1.25
+
+
+def test_renewing_overdue_loan_does_not_erase_fine(client):
+    book = make_book(client)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+    set_due_date(loan["id"], -10)
+    fine_before = client.get(f"/loans/{loan['id']}/fine").get_json()["fine_amount"]
+    assert fine_before == 2.5
+
+    client.put(f"/loans/{loan['id']}/renew")
+    fine_after = client.get(f"/loans/{loan['id']}/fine").get_json()["fine_amount"]
+
+    assert fine_after >= fine_before
+
+
