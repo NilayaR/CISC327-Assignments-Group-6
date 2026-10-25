@@ -224,3 +224,123 @@ def test_ui_checkout_form_creates_loan_and_updates_book(client):
     assert available_copies(client, book["id"]) == 1
 
 
+# ------------------------------------------------------------
+# Return a book
+# ------------------------------------------------------------
+
+def test_return_sets_return_date_and_restores_copy(client):
+    book = make_book(client, copies=1)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+    assert available_copies(client, book["id"]) == 0
+
+    response = client.put(f"/loans/{loan['id']}/return")
+
+    assert response.status_code == 200
+    assert response.get_json()["return_date"] == date.today().isoformat()
+    assert available_copies(client, book["id"]) == 1
+    stored = client.get(f"/loans?book_id={book['id']}").get_json()[0]
+    assert stored["return_date"] == date.today().isoformat()
+
+
+def test_return_twice_is_rejected_and_does_not_add_extra_copy(client):
+    book = make_book(client, copies=1)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+    client.put(f"/loans/{loan['id']}/return")
+
+    second = client.put(f"/loans/{loan['id']}/return")
+
+    assert second.status_code == 400
+    assert second.get_json()["error"] == "Loan already returned"
+    assert available_copies(client, book["id"]) == 1
+
+
+def test_return_nonexistent_loan_returns_404(client):
+    response = client.put("/loans/999/return")
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Loan not found"
+
+
+def test_book_can_be_checked_out_again_after_return(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    first = make_loan(client, book["id"], alice["id"])
+    client.put(f"/loans/{first['id']}/return")
+
+    second = checkout(client, book["id"], bob["id"])
+
+    assert second.status_code == 201
+    assert second.get_json()["member_id"] == bob["id"]
+    assert available_copies(client, book["id"]) == 0
+
+
+def test_ui_return_button_marks_loan_returned(client):
+    book = make_book(client, copies=1)
+    member = make_member(client)
+    loan = make_loan(client, book["id"], member["id"])
+
+    response = client.post(f"/ui/loans/{loan['id']}/return")
+
+    assert response.status_code == 302
+    assert client.get("/loans").get_json()[0]["return_date"] == date.today().isoformat()
+    assert available_copies(client, book["id"]) == 1
+
+
+# ------------------------------------------------------------
+# Search for loans
+# ------------------------------------------------------------
+
+def test_list_loans_without_filter_returns_all_loans(client):
+    book1 = make_book(client, isbn="1")
+    book2 = make_book(client, title="Emma", author="Jane Austen", isbn="2")
+    member = make_member(client)
+    make_loan(client, book1["id"], member["id"])
+    make_loan(client, book2["id"], member["id"])
+
+    loans = client.get("/loans").get_json()
+
+    assert [l["book_id"] for l in loans] == [book1["id"], book2["id"]]
+
+
+def test_filter_loans_by_book_id_returns_only_that_book(client):
+    book1 = make_book(client, isbn="1")
+    book2 = make_book(client, title="Emma", author="Jane Austen", isbn="2")
+    member = make_member(client)
+    make_loan(client, book1["id"], member["id"])
+    make_loan(client, book2["id"], member["id"])
+
+    loans = client.get(f"/loans?book_id={book2['id']}").get_json()
+
+    assert len(loans) == 1
+    assert loans[0]["book_id"] == book2["id"]
+
+
+def test_filter_loans_by_member_id_returns_only_that_members_loans(client):
+    book1 = make_book(client, isbn="1")
+    book2 = make_book(client, title="Emma", author="Jane Austen", isbn="2")
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    make_loan(client, book2["id"], alice["id"])
+    make_loan(client, book1["id"], bob["id"])
+
+    loans = client.get(f"/loans?member_id={alice['id']}").get_json()
+
+    assert len(loans) == 1
+    assert loans[0]["member_id"] == alice["id"]
+    assert loans[0]["book_id"] == book2["id"]
+
+
+def test_filter_loans_for_member_with_no_loans_returns_empty_list(client):
+    book = make_book(client)
+    alice = make_member(client, "Alice", "alice@example.com")
+    make_member(client, "Bob", "bob@example.com")
+    make_loan(client, book["id"], alice["id"])
+
+    loans = client.get("/loans?member_id=999").get_json()
+
+    assert loans == []
+
+
