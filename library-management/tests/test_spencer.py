@@ -467,3 +467,96 @@ def test_renewing_overdue_loan_does_not_erase_fine(client):
     assert fine_after >= fine_before
 
 
+# ------------------------------------------------------------
+# List reservations
+# ------------------------------------------------------------
+
+def test_list_reservations_is_empty_initially(client):
+    response = client.get("/reservations")
+
+    assert response.status_code == 200
+    assert response.get_json() == []
+
+
+def test_list_reservations_filters_by_book_and_member(client):
+    book1 = make_book(client, isbn="1")
+    book2 = make_book(client, title="Emma", author="Jane Austen", isbn="2")
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    client.post("/reservations", json={"book_id": book1["id"], "member_id": alice["id"]})
+    client.post("/reservations", json={"book_id": book1["id"], "member_id": bob["id"]})
+    client.post("/reservations", json={"book_id": book2["id"], "member_id": bob["id"]})
+
+    all_res = client.get("/reservations").get_json()
+    by_book = client.get(f"/reservations?book_id={book1['id']}").get_json()
+    by_member = client.get(f"/reservations?member_id={bob['id']}").get_json()
+    both = client.get(f"/reservations?book_id={book1['id']}&member_id={bob['id']}").get_json()
+
+    assert len(all_res) == 3
+    assert {r["member_id"] for r in by_book} == {alice["id"], bob["id"]}
+    assert {r["book_id"] for r in by_member} == {book1["id"], book2["id"]}
+    assert len(both) == 1
+    assert both[0]["book_id"] == book1["id"] and both[0]["member_id"] == bob["id"]
+
+
+def test_list_reservations_filter_with_no_match_returns_empty(client):
+    book = make_book(client)
+    member = make_member(client)
+    client.post("/reservations", json={"book_id": book["id"], "member_id": member["id"]})
+
+    assert client.get("/reservations?book_id=999").get_json() == []
+
+
+# ------------------------------------------------------------
+# Reserve a book
+# ------------------------------------------------------------
+
+def test_reserve_book_creates_unfulfilled_reservation(client):
+    book = make_book(client)
+    member = make_member(client)
+
+    response = client.post("/reservations",
+                           json={"book_id": book["id"], "member_id": member["id"]})
+
+    assert response.status_code == 201
+    reservation = response.get_json()
+    assert reservation["book_id"] == book["id"]
+    assert reservation["member_id"] == member["id"]
+    assert reservation["reservation_date"] == date.today().isoformat()
+    assert reservation["fulfilled"] is False
+    assert client.get("/reservations").get_json() == [reservation]
+
+
+def test_reserve_nonexistent_book_returns_404_and_creates_nothing(client):
+    member = make_member(client)
+
+    response = client.post("/reservations", json={"book_id": 999, "member_id": member["id"]})
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Book not found"
+    assert client.get("/reservations").get_json() == []
+
+
+def test_reserve_for_nonexistent_member_returns_404_and_creates_nothing(client):
+    book = make_book(client)
+
+    response = client.post("/reservations", json={"book_id": book["id"], "member_id": 999})
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Member not found"
+    assert client.get("/reservations").get_json() == []
+
+
+def test_reserved_book_cannot_be_checked_out_by_another_member(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    carol = make_member(client, "Carol", "carol@example.com")
+    loan = make_loan(client, book["id"], alice["id"])
+    client.post("/reservations", json={"book_id": book["id"], "member_id": bob["id"]})
+    client.put(f"/loans/{loan['id']}/return")
+
+    response = checkout(client, book["id"], carol["id"])
+
+    assert response.status_code == 400
+    assert available_copies(client, book["id"]) == 1
