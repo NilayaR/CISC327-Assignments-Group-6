@@ -136,3 +136,91 @@ def test_delete_nonexistent_member_returns_404_and_changes_nothing(client):
     assert len(client.get("/members").get_json()) == 1
 
 
+# ------------------------------------------------------------
+# Check out a book
+# ------------------------------------------------------------
+
+def test_checkout_creates_loan_with_member_and_14_day_due_date(client):
+    book = make_book(client, copies=2)
+    member = make_member(client)
+
+    response = checkout(client, book["id"], member["id"])
+
+    assert response.status_code == 201
+    loan = response.get_json()
+    assert loan["book_id"] == book["id"]
+    assert loan["member_id"] == member["id"]
+    assert loan["loan_date"] == date.today().isoformat()
+    assert loan["due_date"] == (date.today() + LOAN_PERIOD).isoformat()
+    assert loan["return_date"] is None
+    assert client.get("/loans").get_json() == [loan]
+
+
+def test_checkout_decrements_available_copies(client):
+    book = make_book(client, copies=3)
+    member = make_member(client)
+
+    make_loan(client, book["id"], member["id"])
+    make_loan(client, book["id"], member["id"])
+
+    stored = client.get(f"/books/{book['id']}").get_json()
+    assert stored["available_copies"] == 1
+    assert stored["total_copies"] == 3
+
+
+def test_checkout_nonexistent_book_returns_404_and_creates_no_loan(client):
+    member = make_member(client)
+
+    response = checkout(client, 999, member["id"])
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Book not found"
+    assert client.get("/loans").get_json() == []
+
+
+def test_checkout_rejected_when_no_copies_available(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    make_loan(client, book["id"], alice["id"])
+
+    response = checkout(client, book["id"], bob["id"])
+
+    assert response.status_code == 400
+    assert available_copies(client, book["id"]) == 0
+    assert len(client.get("/loans").get_json()) == 1
+
+
+def test_checkout_rejected_for_nonexistent_member(client):
+    book = make_book(client)
+
+    response = checkout(client, book["id"], 999)
+
+    assert response.status_code == 404
+    assert available_copies(client, book["id"]) == 1
+    assert client.get("/loans").get_json() == []
+
+
+def test_checkout_missing_member_id_returns_400(client):
+    book = make_book(client)
+
+    response = client.post("/loans", json={"book_id": book["id"]})
+
+    assert response.status_code == 400
+    assert available_copies(client, book["id"]) == 1
+
+
+def test_ui_checkout_form_creates_loan_and_updates_book(client):
+    book = make_book(client, copies=2)
+    member = make_member(client)
+
+    response = client.post("/ui/loans",
+                           data={"book_id": str(book["id"]), "member_id": str(member["id"])})
+
+    assert response.status_code == 302
+    loans = client.get("/loans").get_json()
+    assert len(loans) == 1
+    assert loans[0]["member_id"] == member["id"]
+    assert available_copies(client, book["id"]) == 1
+
+
