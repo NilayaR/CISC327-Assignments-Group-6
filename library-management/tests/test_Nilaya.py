@@ -89,7 +89,7 @@ def test_search_for_book_doesnt_exist(client):
      assert data["error"] == "Book not found"
      
         
-#Updates a book
+#Updates a book test
 def test_book_update(client):
        
      bookadded = { 
@@ -120,7 +120,7 @@ def test_book_update(client):
      assert data ["total_copies"] == 2
      assert data["available_copies"] == 2   
           
-#Deletes a book
+#Deletes a book test
 def test_book_can_be_deleted(client):
        
      bookadded = { 
@@ -138,16 +138,16 @@ def test_book_can_be_deleted(client):
      checkdeleted = client.get(f"/books/{booksid}")
      assert checkdeleted.status_code == 404
 
-#List all members 
+#List all members tests
 def test_List_all_members(client):
     client.post("/members", json={
         "name": "anna", 
-        "email": "anna@gmail.com",
+        "email": "anna@gmail.com"
     })
     
     client.post("/members", json={
          "name": "bob", 
-        "email": "bob@gmail.com",
+        "email": "bob@gmail.com"
     })
    
     response = client.get("/members")
@@ -155,8 +155,57 @@ def test_List_all_members(client):
     allmembers = response.get_json()
     assert len(allmembers) == 2
     
-#Create a member
-#Find a member 
+#Create a member tests
+def test_member_creation(client):
+    
+     memberadded = {
+            "name": "anna", 
+            "email": "anna@gmail.com"
+        }
+     
+     response = client.post("/members", json = memberadded)
+     assert response.status_code == 201
+     data = response.get_json()
+     
+     assert data["name"] == "anna"
+     assert data["email"] == "anna@gmail.com"
+     assert data["id"] == 1       
+
+#Find a member tests
+
+def test_find_for_member(client):
+    
+    client.post("/members", json={
+        "name": "anna", 
+        "email": "anna@gmail.com"
+    })
+    
+    client.post("/members", json={
+         "name": "bob", 
+        "email": "bob@gmail.com"
+    })
+   
+    
+    response = client.get("/members/1")
+    
+    assert response.status_code == 200
+    
+    data = response.get_json()
+    assert data["name"] == "anna"
+    assert data["email"] == "anna@gmail.com"
+    assert data["id"] == 1    
+    
+def test_find_if_member_doesnt_exist(client):
+    
+     client.post("/members", json={
+        "name": "anna", 
+        "email": "anna@gmail.com"
+        })
+     
+     response = client.get("/members/200")
+     assert response.status_code == 404
+     data = response.get_json()
+     assert data["error"] == "Member not found"
 
 
 
