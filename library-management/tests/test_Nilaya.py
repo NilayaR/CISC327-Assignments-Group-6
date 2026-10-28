@@ -90,8 +90,71 @@ def test_search_for_book_doesnt_exist(client):
      
         
 #Updates a book
+def test_book_update(client):
+       
+     bookadded = { 
+                "title": "Test1", "author": "A", 
+                "isbn": "1", 
+                "total_copies": 1
+                }
+     
+     response = client.post("/books", json = bookadded)
+     booksid = response.get_json()["id"]   
+     
+     updatedbook = {
+          "title": "updatedtitle", "author": "updatedname", 
+                 "isbn": "1", 
+                 "total_copies": 2,
+                 "available_copies":2
+         
+     }
+     
+     updated = client.put(f"/books/{booksid}", json=updatedbook)
+     assert updated.status_code == 200
+    
+     data = updated.get_json()
+    
+     assert data["title"] == "updatedtitle"
+     assert data["author"] == "updatedname"
+     assert data["isbn"] == "1"
+     assert data ["total_copies"] == 2
+     assert data["available_copies"] == 2   
+          
 #Deletes a book
+def test_book_can_be_deleted(client):
+       
+     bookadded = { 
+                "title": "Test1", "author": "A", 
+                "isbn": "1", 
+                "total_copies": 1
+                }
+     
+     response = client.post("/books", json = bookadded)
+     booksid = response.get_json()["id"]  
+     
+     bookdelete = client.delete(f"/books/{booksid}")
+     assert bookdelete.status_code == 204
+     
+     checkdeleted = client.get(f"/books/{booksid}")
+     assert checkdeleted.status_code == 404
+
 #List all members 
+def test_List_all_members(client):
+    client.post("/members", json={
+        "name": "anna", 
+        "email": "anna@gmail.com",
+    })
+    
+    client.post("/members", json={
+         "name": "bob", 
+        "email": "bob@gmail.com",
+    })
+   
+    response = client.get("/members")
+    assert response.status_code == 200
+    allmembers = response.get_json()
+    assert len(allmembers) == 2
+    
 #Create a member
 #Find a member 
 
