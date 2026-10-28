@@ -45,7 +45,8 @@ def test_add_book_with_get_id(client):
     
 #Search for a book tests
 
-def test_search_for_books(client):
+def test_search_for_books_by_name(client):
+    
     client.post("/books", json={
         "title": "Test1", "author": "A", 
         "isbn": "1", 
@@ -64,29 +65,37 @@ def test_search_for_books(client):
         "total_copies":1 
     })
     
-    response = client.get("/books/1")
-    
+    response = client.get("/books?search=Test1")
     assert response.status_code == 200
     
     data = response.get_json()
-    assert data["title"] == "Test1"
-    assert data["author"] == "A"
-    assert data["isbn"] == "1"
-    assert data ["total_copies"] == 1
-    assert data["available_copies"] == 1     
+    assert any(book["title"] == "Test1" for book in data)
     
-def test_search_for_book_doesnt_exist(client):
-    
-     client.post("/books", json={
-            "title": "Test1", "author": "A", 
-            "isbn": "1", 
-            "total_copies": 1
-        })
-     
-     response = client.get("/books/500")
-     assert response.status_code == 404
-     data = response.get_json()
-     assert data["error"] == "Book not found"
+def test_search_for_book_by_author(client):
+      
+       client.post("/books", json={
+           "title": "Test1", "author": "A", 
+           "isbn": "1", 
+           "total_copies": 1
+       })
+       
+       client.post("/books", json={
+           "title": "Test2", "author": "B", 
+           "isbn": "2", 
+           "total_copies":1 
+       })
+       
+       client.post("/books", json={
+           "title": "Test3", "author": "C", 
+           "isbn": "3", 
+           "total_copies":1 
+       })
+       
+       response = client.get("/books?search=A")
+       assert response.status_code == 200
+       
+       data = response.get_json()
+       assert any(book["author"] == "A" for book in data)
      
         
 #Updates a book test
