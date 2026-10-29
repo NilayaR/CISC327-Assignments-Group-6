@@ -216,5 +216,10 @@ def test_find_if_member_doesnt_exist(client):
      data = response.get_json()
      assert data["error"] == "Member not found"
 
+#test1 for enhancement
+def test_member_records_loans(client):
+    
 
-
+#test2 enhancement 
+def test_member_records_noloans(client):
+    
