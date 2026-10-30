@@ -8,6 +8,16 @@ from app.models.reservation import Reservation
 reservations_bp = Blueprint("reservations", __name__, url_prefix="/reservations")
 
 
+def queue_for_book(book_id):
+    waiting = []
+
+    for r in store.reservations.values():
+        if r.book_id == book_id and not r.fulfilled:
+            waiting.append(r)
+            
+    return sorted(waiting, key=lambda r: (r.reservation_date, r.id))
+
+
 @reservations_bp.route("", methods=["GET"])
 def list_reservations():
     results = list(store.reservations.values())
@@ -29,7 +39,10 @@ def create_reservation():
     member = store.members.get(data["member_id"])
     if member is None:
         return jsonify({"error": "Member not found"}), 404
-
+    for r in queue_for_book(book.id):
+        if r.member_id == member.id:
+            return jsonify({"error": "Member already has an open reservation for this book"}), 400
+        
     reservation_id = store.next_id("reservation")
     reservation = Reservation(
         id=reservation_id,
@@ -41,7 +54,14 @@ def create_reservation():
     store.reservations[reservation_id] = reservation
     return jsonify(reservation.to_dict()), 201
 
-    # NOTE: checkout_book() in loans.py does NOT check store.reservations before
-    # allowing a checkout. This means any member can check out a book that another
-    # member has reserved — the reservation is silently bypassed.
-    # This is an intentional bug for students to discover through testing.
+
+@reservations_bp.route("/<int:reservation_id>", methods=["DELETE"])
+def cancel_reservation(reservation_id):
+    reservation = store.reservations.get(reservation_id)
+    if reservation is None:
+        return jsonify({"error": "Reservation not found"}), 404
+    if reservation.fulfilled:
+        return jsonify({"error": "Reservation already fulfilled"}), 400
+
+    del store.reservations[reservation_id]
+    return "", 204
