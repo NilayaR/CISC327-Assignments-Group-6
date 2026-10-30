@@ -560,3 +560,147 @@ def test_reserved_book_cannot_be_checked_out_by_another_member(client):
 
     assert response.status_code == 400
     assert available_copies(client, book["id"]) == 1
+
+
+# ------------------------------------------------------------
+# Reservation Queue
+# ------------------------------------------------------------
+
+def reserve(client, book_id, member_id):
+    return client.post("/reservations", json={"book_id": book_id, "member_id": member_id})
+
+
+def test_first_in_queue_can_check_out_and_reservation_is_fulfilled(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    loan = make_loan(client, book["id"], alice["id"])
+    reservation = reserve(client, book["id"], bob["id"]).get_json()
+    client.put(f"/loans/{loan['id']}/return")
+
+    response = checkout(client, book["id"], bob["id"])
+
+    assert response.status_code == 201
+    assert response.get_json()["member_id"] == bob["id"]
+    assert available_copies(client, book["id"]) == 0
+    stored = client.get(f"/reservations?member_id={bob['id']}").get_json()
+    assert stored[0]["id"] == reservation["id"]
+    assert stored[0]["fulfilled"] is True
+
+
+def test_queue_member_cannot_check_out_before_book_is_returned(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    make_loan(client, book["id"], alice["id"])
+    reserve(client, book["id"], bob["id"])
+
+    response = checkout(client, book["id"], bob["id"])
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "No copy is available for this reservation yet"
+    assert available_copies(client, book["id"]) == 0
+    assert len(client.get("/loans").get_json()) == 1
+
+
+def test_queue_is_served_in_reservation_order(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    carol = make_member(client, "Carol", "carol@example.com")
+    first_loan = make_loan(client, book["id"], alice["id"])
+    reserve(client, book["id"], bob["id"])
+    reserve(client, book["id"], carol["id"])
+    client.put(f"/loans/{first_loan['id']}/return")
+
+    carol_too_early = checkout(client, book["id"], carol["id"])
+    bob_loan = checkout(client, book["id"], bob["id"])
+    client.put(f"/loans/{bob_loan.get_json()['id']}/return")
+    carol_turn = checkout(client, book["id"], carol["id"])
+
+    assert carol_too_early.status_code == 400
+    assert bob_loan.status_code == 201
+    assert carol_turn.status_code == 201
+    assert all(r["fulfilled"] for r in client.get("/reservations").get_json())
+
+
+def test_member_not_in_queue_can_take_a_spare_copy(client):
+    book = make_book(client, copies=3)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    carol = make_member(client, "Carol", "carol@example.com")
+    make_loan(client, book["id"], alice["id"])
+    reserve(client, book["id"], bob["id"])
+
+    response = checkout(client, book["id"], carol["id"])
+
+    assert response.status_code == 201
+    assert available_copies(client, book["id"]) == 1
+    assert client.get("/reservations").get_json()[0]["fulfilled"] is False
+
+
+def test_duplicate_reservation_by_same_member_is_rejected(client):
+    book = make_book(client)
+    member = make_member(client)
+    reserve(client, book["id"], member["id"])
+
+    response = reserve(client, book["id"], member["id"])
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Member already has an open reservation for this book"
+    assert len(client.get("/reservations").get_json()) == 1
+
+
+def test_renew_allowed_again_after_waiting_member_cancels(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    loan = make_loan(client, book["id"], alice["id"])
+    reservation = reserve(client, book["id"], bob["id"]).get_json()
+
+    blocked = client.put(f"/loans/{loan['id']}/renew")
+    cancel = client.delete(f"/reservations/{reservation['id']}")
+    renewed = client.put(f"/loans/{loan['id']}/renew")
+
+    assert blocked.status_code == 400
+    assert blocked.get_json()["error"] == "Cannot renew: another member is waiting for this book"
+    assert cancel.status_code == 204
+    assert renewed.status_code == 200
+    assert renewed.get_json()["due_date"] == (date.today() + 2 * LOAN_PERIOD).isoformat()
+
+
+def test_cancel_reservation_lets_next_member_check_out(client):
+    book = make_book(client, copies=1)
+    alice = make_member(client, "Alice", "alice@example.com")
+    bob = make_member(client, "Bob", "bob@example.com")
+    carol = make_member(client, "Carol", "carol@example.com")
+    loan = make_loan(client, book["id"], alice["id"])
+    bob_res = reserve(client, book["id"], bob["id"]).get_json()
+    reserve(client, book["id"], carol["id"])
+
+    client.delete(f"/reservations/{bob_res['id']}")
+    client.put(f"/loans/{loan['id']}/return")
+    response = checkout(client, book["id"], carol["id"])
+
+    assert response.status_code == 201
+    assert [r["member_id"] for r in client.get("/reservations").get_json()] == [carol["id"]]
+
+
+def test_cancel_nonexistent_reservation_returns_404(client):
+    response = client.delete("/reservations/999")
+
+    assert response.status_code == 404
+    assert response.get_json()["error"] == "Reservation not found"
+
+
+def test_cancel_fulfilled_reservation_is_rejected(client):
+    book = make_book(client, copies=1)
+    member = make_member(client)
+    reservation = reserve(client, book["id"], member["id"]).get_json()
+    make_loan(client, book["id"], member["id"])
+
+    response = client.delete(f"/reservations/{reservation['id']}")
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Reservation already fulfilled"
+    assert len(client.get("/reservations").get_json()) == 1
