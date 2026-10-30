@@ -1,3 +1,7 @@
+from datetime import date, timedelta
+from app.routes.loans import FINE_PER_DAY
+from app import store
+
 #Lists all books test
 
 def test_List_all_books(client):
@@ -218,8 +222,74 @@ def test_find_if_member_doesnt_exist(client):
 
 #test1 for enhancement
 def test_member_records_loans(client):
-    
+     member = client.post("/members", json={
+        "name": "anna", 
+        "email": "anna@gmail.com"
+        })
+     
+     book = client.post("/books", json={
+        "title": "Test1", "author": "A", 
+        "isbn": "1", 
+        "total_copies": 1
+        })
+     
+     memberid = member.get_json()["id"]
+     bookid = book.get_json()["id"]
+     
+     client.post("/loans", json={"book_id": bookid, "member_id": memberid})
+     
+     response = client.get(f"/members/{memberid}/loaninfo")
+     assert response.status_code == 200
+     data = response.get_json()
+     
+     assert len(data["allloans"]) == 1
+     assert data["allloans"][0]["book_id"] == bookid
+     assert data["allloans"][0]["member_id"] == memberid
+
 
 #test2 enhancement 
 def test_member_records_noloans(client):
+     member = client.post("/members", json={
+        "name": "anna", 
+        "email": "anna@gmail.com"
+        })    
+     
+     memberid = member.get_json()["id"]
+     response = client.get(f"/members/{memberid}/loaninfo")
+     assert response.status_code == 200
+     
+     data = response.get_json()
+     assert data["member"] == memberid
+     assert data["allloans"] == []
+     assert data["overduefines"] == {}
+
+#test3 enhancement
+def test_member_records_fines(client):
     
+     member = client.post("/members", json={
+        "name": "anna", 
+        "email": "anna@gmail.com"
+        })
+     
+     book = client.post("/books", json={
+        "title": "Test1", "author": "A", 
+        "isbn": "1", 
+        "total_copies": 1
+        })
+     
+     memberid = member.get_json()["id"]
+     bookid = book.get_json()["id"]
+     
+     loan = client.post("/loans", json={"book_id": bookid, "member_id": memberid})   
+     
+     loanid = loan.get_json()["id"]
+     
+     loandata = store.loans[loanid]
+     loandata.due_date = date.today() - timedelta(days=7)
+     
+     response = client.get(f"/members/{memberid}/loaninfo")
+     assert response.status_code == 200
+
+     data = response.get_json()
+     assert data["overduefines"]["1"]["overduedays"] == 7
+     assert data["overduefines"]["1"]["totalfine"] == 7*FINE_PER_DAY
