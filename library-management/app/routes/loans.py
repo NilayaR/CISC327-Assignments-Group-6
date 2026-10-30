@@ -4,6 +4,7 @@ from flask import Blueprint, jsonify, request
 
 from app import store
 from app.models.loan import Loan, LOAN_PERIOD_DAYS
+from app.routes.reservations import queue_for_book
 
 FINE_PER_DAY = 0.25  # dollars charged per day overdue
 
@@ -29,16 +30,27 @@ def checkout_book():
     if book is None:
         return jsonify({"error": "Book not found"}), 404
 
+    member_id = data["member_id"]
+    queue = queue_for_book(book.id)
+    position = next((i for i, r in enumerate(queue) if r.member_id == member_id), None)
+    if queue:
+        if position is None and book.available_copies <= len(queue):
+            return jsonify({"error": "Book is reserved by another member"}), 400
+        if position is not None and position >= book.available_copies:
+            return jsonify({"error": "No copy is available for this reservation yet"}), 400
+
     book.available_copies -= 1
 
     loan_id = store.next_id("loan")
     loan = Loan(
         id=loan_id,
         book_id=data["book_id"],
-        member_id=data["member_id"],
+        member_id=member_id,
         due_date=Loan.default_due_date(),
     )
     store.loans[loan_id] = loan
+    if position is not None:
+        queue[position].fulfilled = True
     return jsonify(loan.to_dict()), 201
 
 
@@ -64,6 +76,9 @@ def renew_loan(loan_id):
         return jsonify({"error": "Loan not found"}), 404
     if loan.return_date is not None:
         return jsonify({"error": "Loan already returned"}), 400
+    for r in queue_for_book(loan.book_id):
+        if r.member_id != loan.member_id:
+            return jsonify({"error": "Cannot renew: another member is waiting for this book"}), 400
 
     loan.due_date = loan.due_date + timedelta(days=LOAN_PERIOD_DAYS)
     return jsonify(loan.to_dict())
