@@ -3,6 +3,7 @@ from flask import Blueprint, jsonify, request
 from app import store
 from app.models.member import Member
 from datetime import date, timedelta
+from app.routes.loans import FINE_PER_DAY
 
 members_bp = Blueprint("members", __name__, url_prefix="/members")
 
@@ -69,7 +70,7 @@ def member_records(member_id):
     for loan in currentoverdueloans:
         overduecalc = (date.today() - loan.due_date)
         overduedays = overduecalc.days
-        totalfine = round(overduedays * 0.25, 2) 
+        totalfine = round(overduedays * FINE_PER_DAY, 2) 
         
         overdueinfo[loan.id] = ({
             "loan_id": loan.id,
@@ -81,7 +82,7 @@ def member_records(member_id):
     return jsonify({
         "member": member_id,
         "allloans": [loan.to_dict() for loan in currentmemberloans],
-        "overduesfines": overdueinfo
+        "overduefines": overdueinfo
             })
 
         
