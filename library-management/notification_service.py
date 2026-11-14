@@ -19,6 +19,8 @@ application behavior too. Patch the dependency where your application uses it.
 Use clear_notifications before and after tests that use the real simulator.
 """
 
+SUBJECT_PREFIX = "[City Library] "
+
 _notifications = []
 
 
@@ -38,8 +40,9 @@ def send_notification(recipient: str, subject: str, message: str) -> bool:
     is empty/whitespace-only, or the simulated service is unavailable.
     A recipient is a nonempty string (for example, an email or staff label);
     this simulator does not validate email addresses or actual deliverability.
-    Valid values are stored exactly as supplied. Repeated sends are recorded
-    separately. True means recorded by the simulator, not delivered by email.
+    Valid values are stored as supplied, except that the subject is
+    prefixed with SUBJECT_PREFIX. Repeated sends are recorded separately.
+    True means recorded by the simulator, not delivered by email.
     """
     if not all(isinstance(value, str) and value.strip()
                for value in (recipient, subject, message)):
@@ -50,7 +53,7 @@ def send_notification(recipient: str, subject: str, message: str) -> bool:
 
     _notifications.append({
         "recipient": recipient,
-        "subject": subject,
+        "subject": SUBJECT_PREFIX + subject,
         "message": message,
     })
     return True
