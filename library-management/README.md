@@ -53,7 +53,7 @@ app working without a REST client, and calls the same in-memory store.
 | DELETE | `/members/<id>` | Delete a member |
 | POST | `/loans` | Check out a book (`book_id`, `member_id`) |
 | PUT | `/loans/<id>/return` | Return a loaned book |
-| PUT | `/loans/<id>/renew` | Extend the due date by 14 days if no other member has an open reservation for the book |
+| PUT | `/loans/<id>/renew` | Extend the due date by 14 days if the loan isn't overdue and no other member has an open reservation for the book |
 | GET | `/loans?member_id=&book_id=` | Look up loans |
 | POST | `/loans/reminders` | Send a return reminder for every unreturned loan due tomorrow that hasn't been reminded yet |
 | GET | `/members/<id>/loaninfo` | Get member records |
