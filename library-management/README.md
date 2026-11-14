@@ -35,7 +35,7 @@ app working without a REST client, and calls the same in-memory store.
 
 - **Book**: `id, title, author, isbn, total_copies, available_copies`
 - **Member**: `id, name, email, membership_date`
-- **Loan**: `id, book_id, member_id, loan_date, due_date, return_date`
+- **Loan**: `id, book_id, member_id, loan_date, due_date, return_date, reminder_sent`
 
 ## JSON API Endpoints
 
@@ -55,6 +55,7 @@ app working without a REST client, and calls the same in-memory store.
 | PUT | `/loans/<id>/return` | Return a loaned book |
 | PUT | `/loans/<id>/renew` | Extend the due date by 14 days if no other member has an open reservation for the book |
 | GET | `/loans?member_id=&book_id=` | Look up loans |
+| POST | `/loans/reminders` | Send a return reminder for every unreturned loan due tomorrow that hasn't been reminded yet |
 | GET | `/members/<id>/loaninfo` | Get member records |
 | GET | `/reservations?book_id=&member_id=` | List reservations |
 | POST | `/reservations` | Reserve a book if the member doesn't already have an open reservation for it |
