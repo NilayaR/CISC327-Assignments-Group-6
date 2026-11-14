@@ -18,7 +18,7 @@ def list_loans():
     member_id = request.args.get("member_id", type=int)
     book_id = request.args.get("book_id", type=int)
     if member_id is not None:
-        results = [l for l in results if l.book_id == member_id]
+        results = [l for l in results if l.member_id == member_id]
     if book_id is not None:
         results = [l for l in results if l.book_id == book_id]
     return jsonify([l.to_dict() for l in results])
@@ -27,11 +27,17 @@ def list_loans():
 @loans_bp.route("", methods=["POST"])
 def checkout_book():
     data = request.get_json()
+    if "book_id" not in data or "member_id" not in data:
+        return jsonify({"error": "book_id and member_id are required"}), 400
+
     book = store.books.get(data["book_id"])
     if book is None:
         return jsonify({"error": "Book not found"}), 404
 
     member_id = data["member_id"]
+    if member_id not in store.members:
+        return jsonify({"error": "Member not found"}), 404
+
     queue = queue_for_book(book.id)
     position = next((i for i, r in enumerate(queue) if r.member_id == member_id), None)
     if queue:
@@ -39,6 +45,8 @@ def checkout_book():
             return jsonify({"error": "Book is reserved by another member"}), 400
         if position is not None and position >= book.available_copies:
             return jsonify({"error": "No copy is available for this reservation yet"}), 400
+    if book.available_copies < 1:
+        return jsonify({"error": "No copies available"}), 400
 
     book.available_copies -= 1
 
@@ -77,6 +85,8 @@ def renew_loan(loan_id):
         return jsonify({"error": "Loan not found"}), 404
     if loan.return_date is not None:
         return jsonify({"error": "Loan already returned"}), 400
+    if loan.due_date < date.today():
+        return jsonify({"error": "Cannot renew an overdue loan"}), 400
     for r in queue_for_book(loan.book_id):
         if r.member_id != loan.member_id:
             return jsonify({"error": "Cannot renew: another member is waiting for this book"}), 400
@@ -117,10 +127,7 @@ def get_fine(loan_id):
     if loan is None:
         return jsonify({"error": "Loan not found"}), 404
 
-    # BUG: always uses date.today() as the end date, even when the book has
-    # already been returned. A returned loan should use loan.return_date so
-    # the fine is fixed at the moment of return — but that line is missing here.
-    end_date = date.today()
+    end_date = loan.return_date or date.today()
     days_overdue = max(0, (end_date - loan.due_date).days)
     fine_amount = round(days_overdue * FINE_PER_DAY, 2)
 
