@@ -5,6 +5,7 @@ from flask import Blueprint, jsonify, request
 from app import store
 from app.models.loan import Loan, LOAN_PERIOD_DAYS
 from app.routes.reservations import queue_for_book
+from notification_service import send_notification
 
 FINE_PER_DAY = 0.25  # dollars charged per day overdue
 
@@ -82,6 +83,32 @@ def renew_loan(loan_id):
 
     loan.due_date = loan.due_date + timedelta(days=LOAN_PERIOD_DAYS)
     return jsonify(loan.to_dict())
+
+
+@loans_bp.route("/reminders", methods=["POST"])
+def send_return_reminders():
+    tomorrow = date.today() + timedelta(days=1)
+    results = []
+
+    for loan in store.loans.values():
+        if loan.return_date is not None or loan.reminder_sent or loan.due_date != tomorrow:
+            continue
+
+        member = store.members.get(loan.member_id)
+        book = store.books.get(loan.book_id)
+        if member is None or book is None:
+            continue
+
+        sent = send_notification(
+            member.email,
+            "Return reminder",
+            f"Hi {member.name}, '{book.title}' is due tomorrow ({loan.due_date}).",
+        )
+        if sent:
+            loan.reminder_sent = True
+        results.append({"loan_id": loan.id, "notified": sent})
+
+    return jsonify(results)
 
 
 @loans_bp.route("/<int:loan_id>/fine", methods=["GET"])
