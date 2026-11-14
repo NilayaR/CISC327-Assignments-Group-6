@@ -17,5 +17,6 @@ jobs:
        - name: install the dependencies from requirements.txt
          run: pip install -r requirements.txt 
        - name: run the full test suite
+         working-directory: library-management
          run: python -m pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90
    
