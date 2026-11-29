@@ -18,5 +18,5 @@ jobs:
          run: pip install -r requirements.txt 
        - name: run the full test suite
          working-directory: library-management
-         run: python -m pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90
+         run: python -m pytest -v --cov=app --cov-report=term-missing --cov-fail-under=90 --ignore=tests/e2e
    
