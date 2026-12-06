@@ -63,6 +63,36 @@ app working without a REST client, and calls the same in-memory store.
 
 ## Tests
 
+### Prerequisites
+
+- [Docker Desktop](https://docs.docker.com/get-docker/) (macOS/Windows) or Docker Engine (Linux). Check with `docker --version` (should say Docker version ...).
+- For the E2E tests: Python with the packages in `requirements.txt` and Playwright Chromium.
+
+### Docker build/run/stop commands
+
+All commands are run from the `library-management/` folder which is also where the `Dockerfile` is.
+
 ```bash
-pytest
+docker build -t cisc327-a4 .
+docker run --rm --name cisc327 -p 5000:5000 cisc327-a4
+docker stop cisc327
 ```
+
+The container exposes port 5000. Once it is running, you can open `http://127.0.0.1:5000/` in a browser and see the library management system.
+
+### Pre-built image (Docker Hub)
+
+The image is also publicly published in a repository at
+[hub.docker.com/r/spencerhum04/cisc-327-a4](https://hub.docker.com/r/spencerhum04/cisc-327-a4):
+
+```bash
+docker run --rm -p 5000:5000 spencerhum04/cisc-327-a4:latest
+```
+
+## End-to-End (E2E) Tests
+
+The Playwright tests in `tests/e2e/` use a real Chromium browser against the
+app at `http://127.0.0.1:5000`, so the app needs to be running first, either
+locally or in Docker separately since they both use port 5000.
+
+Also, all data is stored in memory inside the container. Nothing persists after the container stops so every docker run starts with an empty library.
